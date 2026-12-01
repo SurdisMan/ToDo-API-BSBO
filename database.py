@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+
 from models import Base, Task
 
 load_dotenv(Path(__file__).with_name(".env"))
@@ -70,6 +71,21 @@ async def init_db() -> None:
                 changes.append(f"ADD COLUMN {field} {column_type}")
             elif not columns[field]["nullable"]:
                 changes.append(f"ALTER COLUMN {field} DROP NOT NULL")
+        if "user_id" not in columns:
+            changes.append("ADD COLUMN user_id integer")
         if changes:
             await connection.execute(text("ALTER TABLE tasks " + ", ".join(changes)))
+        foreign_keys = await connection.run_sync(
+            lambda sync_connection: inspect(sync_connection).get_foreign_keys(Task.__tablename__)
+        )
+        if not any(
+            key["constrained_columns"] == ["user_id"] and key["referred_table"] == "users"
+            for key in foreign_keys
+        ):
+            await connection.execute(text(
+                "ALTER TABLE tasks ADD CONSTRAINT fk_tasks_user_id "
+                "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
+            ))
+        await connection.execute(text("CREATE INDEX IF NOT EXISTS ix_tasks_user_id ON tasks (user_id)"))
         await connection.execute(text("ALTER TABLE tasks ENABLE ROW LEVEL SECURITY"))
+        await connection.execute(text("ALTER TABLE users ENABLE ROW LEVEL SECURITY"))

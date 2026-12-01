@@ -1,9 +1,15 @@
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, String, Text, case, cast, false, func
-from sqlalchemy.orm import Mapped, column_property, mapped_column
+from typing import TYPE_CHECKING, Optional
+
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, String, Text, case, cast, false, func
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from models.base import Base
+
+
+if TYPE_CHECKING:
+    from models.user import User
 
 
 MOSCOW_ZONE = "Europe/Moscow"
@@ -17,6 +23,11 @@ class Task(Base):
     __tablename__ = "tasks"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", name="fk_tasks_user_id", ondelete="CASCADE"), index=True
+    )
+    owner: Mapped[Optional["User"]] = relationship(back_populates="tasks")
+
     title: Mapped[str] = mapped_column(Text)
     description: Mapped[str | None] = mapped_column(Text)
     is_important: Mapped[bool] = mapped_column(Boolean, server_default=false())
