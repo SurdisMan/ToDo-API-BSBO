@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 
 class TaskBase(BaseModel):
@@ -13,7 +13,7 @@ class TaskBase(BaseModel):
 class TaskCreate(TaskBase):
     model_config = ConfigDict(extra="forbid")
 
-    deadline_at: date = Field(description="Плановая дата в формате YYYY-MM-DD")
+    deadline_at: date | None = Field(default=None, description="Плановая дата в формате YYYY-MM-DD")
 
 
 class TaskUpdate(BaseModel):
@@ -46,6 +46,20 @@ class TaskResponse(TaskBase):
     days_until_deadline: int | None
 
 
+    @computed_field
+    @property
+    def status_message(self) -> str:
+        if self.completed:
+            return "Задача завершена"
+        if self.days_until_deadline is None:
+            return "Дедлайн не указан"
+        if self.days_until_deadline < 0:
+            return "Задача просрочена"
+        if self.days_until_deadline == 0:
+            return "Дедлайн сегодня"
+        return "До дедлайна есть время"
+
+
 class TaskDeadline(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -54,3 +68,10 @@ class TaskDeadline(BaseModel):
     created_at: datetime
     deadline_at: date
     days_until_deadline: int
+
+
+class TimingStatsResponse(BaseModel):
+    completed_on_time: int
+    completed_late: int
+    on_plan_pending: int
+    overtime_pending: int

@@ -6,7 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_async_session
 from models import Task
-from schemas import TaskDeadline
+from models.task import moscow_date
+from schemas import TaskDeadline, TimingStatsResponse
 
 router = APIRouter(prefix="/stats", tags=["statistics"])
 Session = Annotated[AsyncSession, Depends(get_async_session)]
@@ -31,3 +32,18 @@ async def get_pending_deadlines(db: Session):
         .order_by(Task.deadline_at, Task.id)
     )
     return (await db.scalars(query)).all()
+
+
+@router.get("/timing", response_model=TimingStatsResponse)
+async def get_timing_stats(db: Session) -> TimingStatsResponse:
+    completed = Task.completed.is_(True)
+    pending = Task.completed.is_(False)
+    finished_on = moscow_date(Task.completed_at)
+    query = select(
+        func.count().filter(completed, finished_on <= Task.deadline_at).label("completed_on_time"),
+        func.count().filter(completed, finished_on > Task.deadline_at).label("completed_late"),
+        func.count().filter(pending, Task.days_until_deadline >= 0).label("on_plan_pending"),
+        func.count().filter(pending, Task.days_until_deadline < 0).label("overtime_pending"),
+    ).select_from(Task)
+    counters = (await db.execute(query)).mappings().one()
+    return TimingStatsResponse.model_validate(counters)

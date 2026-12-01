@@ -2,11 +2,12 @@ from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_async_session
 from models import Task
+from models.task import moscow_date
 from schemas import TaskCreate, TaskResponse, TaskUpdate
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -58,6 +59,20 @@ async def get_tasks_by_status(status: str, db: Session):
     return (await db.scalars(query)).all()
 
 
+@router.get("/today", response_model=list[TaskResponse])
+async def get_tasks_due_today(db: Session):
+    query = select(Task).where(Task.deadline_at == moscow_date(func.now())).order_by(Task.id)
+    return (await db.scalars(query)).all()
+
+
+async def save_task(db: AsyncSession, task: Task) -> None:
+    await db.flush()
+    await db.refresh(task)
+    task.stored_is_urgent = task.is_urgent
+    task.stored_quadrant = task.quadrant
+    await db.commit()
+
+
 @router.get("/{task_id}", response_model=TaskResponse)
 async def get_task_by_id(task_id: int, db: Session) -> Task:
     return await find_task(db, task_id)
@@ -67,9 +82,7 @@ async def get_task_by_id(task_id: int, db: Session) -> Task:
 async def create_task(task: TaskCreate, db: Session) -> Task:
     new_task = Task(**task.model_dump())
     db.add(new_task)
-    await db.flush()
-    await db.refresh(new_task)
-    await db.commit()
+    await save_task(db, new_task)
     return new_task
 
 
@@ -81,9 +94,7 @@ async def update_task(task_id: int, task_update: TaskUpdate, db: Session) -> Tas
         task.completed_at = datetime.now(timezone.utc) if updates["completed"] else None
     for field, value in updates.items():
         setattr(task, field, value)
-    await db.flush()
-    await db.refresh(task)
-    await db.commit()
+    await save_task(db, task)
     return task
 
 
@@ -93,9 +104,7 @@ async def complete_task(task_id: int, db: Session) -> Task:
     if not task.completed:
         task.completed = True
         task.completed_at = datetime.now(timezone.utc)
-        await db.flush()
-        await db.refresh(task)
-    await db.commit()
+        await save_task(db, task)
     return task
 
 

@@ -65,8 +65,10 @@ async def init_db() -> None:
                 changes.append(
                     f"ALTER COLUMN {field} TYPE timestamptz USING {field} AT TIME ZONE 'UTC'"
                 )
-        for field in ("quadrant", "is_urgent"):
-            if field in columns and not columns[field]["nullable"]:
+        for field, column_type in (("quadrant", "varchar(2)"), ("is_urgent", "boolean")):
+            if field not in columns:
+                changes.append(f"ADD COLUMN {field} {column_type}")
+            elif not columns[field]["nullable"]:
                 changes.append(f"ALTER COLUMN {field} DROP NOT NULL")
         if changes:
             await connection.execute(text("ALTER TABLE tasks " + ", ".join(changes)))

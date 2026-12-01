@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -8,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_async_session, get_engine, init_db
 from routers import stats, tasks
+from scheduler import start_scheduler
 
 
 @asynccontextmanager
@@ -15,7 +17,12 @@ async def lifespan(app: FastAPI):
     engine = get_engine()
     try:
         await init_db()
-        yield
+        scheduler = start_scheduler()
+        try:
+            yield
+        finally:
+            scheduler.shutdown(wait=False)
+            await asyncio.sleep(0)
     finally:
         await engine.dispose()
 
